@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: locate a browser (so the render/browser tests run, not skip)
+        run: |
+          for b in google-chrome google-chrome-stable chromium-browser chromium; do
+            if command -v "$b" >/dev/null 2>&1; then
+              echo "PAUK_BROWSER=$(command -v "$b")" >> "$GITHUB_ENV"; break
+            fi
+          done
+      - run: go build ./...
+      - run: go vet ./...
+      - name: gofmt
+        run: test -z "$(gofmt -l cmd internal bench)" || { gofmt -l cmd internal bench; exit 1; }
+      - run: go test -count=1 ./...
+      - name: race (concurrency-heavy packages)
+        run: go test -race -count=1 ./internal/sched ./internal/engine ./internal/netguard ./internal/fetch ./internal/state
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: govulncheck ./...
